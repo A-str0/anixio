@@ -65,6 +65,24 @@ async function resolveStream(label, sourceUrl) {
         return null;
     }
 }
+/**
+ * Выбор серий релиза под запрос Stremio.
+ *
+ * Нумерация у источников разная: у сериалов position = 1..N, у фильмов и
+ * спешлов один элемент с position = 0 («Смотреть онлайн»).
+ */
+function pickEpisodes(episodes, target) {
+    if (target === null)
+        return episodes;
+    const exact = episodes.filter((ep) => ep.position === target);
+    if (exact.length > 0)
+        return exact;
+    // Релиз без разбивки на серии — фильм или спешел. Для второй серии и дальше
+    // он не годится: это другой контент, лучше пустой ответ.
+    if (target <= 1 && episodes.length === 1)
+        return episodes;
+    return [];
+}
 async function streamHandler(args) {
     let episodeInfo = (0, utils_1.parseAnixartEpisodeId)(args.id);
     let releaseId = episodeInfo?.releaseId ?? (0, utils_1.parseAnixartId)(args.id);
@@ -112,9 +130,7 @@ async function streamHandler(args) {
                     continue;
                 }
                 const episodes = episodesResult.episodes || [];
-                for (const ep of episodes) {
-                    if (targetEpisode !== null && ep.position !== targetEpisode)
-                        continue;
+                for (const ep of pickEpisodes(episodes, targetEpisode)) {
                     if (!ep.url)
                         continue;
                     if (streams.length >= 50)

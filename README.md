@@ -10,7 +10,7 @@ Unofficial Stremio addon for anime powered by [Anixart.tv](https://anixart.tv). 
   - **Sibnet** — direct MP4 links
   - **Kodik** — quality selection (720p → 480p → 360p → 240p)
   - **AniLibria** — HLS streams proxied through the addon server
-- **IMDB compatibility** — automatic IMDB ID ↔ Anixart ID resolution via Cinemeta
+- **IMDB compatibility** — catalog cards are linked to their IMDb ID, so opening a title shows the shared page (Cinemeta and other addons) instead of an Anixio-only one. Anixio contributes streams there and keeps its own page only for releases with no confident IMDb match
 - **HLS proxying** — `.m3u8` manifest rewriting and `.ts` segment proxying to bypass CORS
 
 ## Installation
@@ -52,7 +52,8 @@ src/
 ├── server.ts     # HTTP server (port 7000)
 ├── addon.ts      # Stremio manifest and handlers
 ├── catalog.ts    # Catalogs and search
-├── meta.ts       # Release metadata
+├── imdb.ts       # Anixart → IMDb/Cinemeta linking for catalog cards
+├── meta.ts       # Release metadata (own `anixart:` pages only)
 ├── stream.ts     # Video sources
 ├── resolve.ts    # IMDB ID → Anixart ID
 ├── play.ts       # HLS rewriting and segment proxying

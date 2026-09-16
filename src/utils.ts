@@ -36,9 +36,8 @@ export function parseAnixartEpisodeId(id: string): { releaseId: number; season: 
   };
 }
 
-function releaseTypeToStremio(release: IRelease): ContentType {
-  if (release.category?.id === 2) return "movie";
-  return "series";
+export function releaseTypeToStremio(release: { category?: { id?: number } | null }): ContentType {
+  return release.category?.id === 2 ? "movie" : "series";
 }
 
 function parseGenres(genresStr: string): string[] {

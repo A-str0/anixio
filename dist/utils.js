@@ -7,6 +7,7 @@ exports.anixartId = anixartId;
 exports.parseAnixartId = parseAnixartId;
 exports.episodeVideoId = episodeVideoId;
 exports.parseAnixartEpisodeId = parseAnixartEpisodeId;
+exports.releaseTypeToStremio = releaseTypeToStremio;
 exports.toMetaPreview = toMetaPreview;
 exports.toMetaDetail = toMetaDetail;
 exports.ANIXART_POSTER_BASE = "https://s.anixmirai.com/posters";
@@ -41,9 +42,7 @@ function parseAnixartEpisodeId(id) {
     };
 }
 function releaseTypeToStremio(release) {
-    if (release.category?.id === 2)
-        return "movie";
-    return "series";
+    return release.category?.id === 2 ? "movie" : "series";
 }
 function parseGenres(genresStr) {
     if (!genresStr)

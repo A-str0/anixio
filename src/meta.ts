@@ -1,19 +1,22 @@
 import { Anixart } from "anixapi";
 import type { ContentType, MetaDetail } from "stremio-addon-sdk";
 import { toMetaDetail, parseAnixartId, episodeVideoId } from "./utils";
-import { resolveToAnixart } from "./resolve";
 
 const client = new Anixart({});
 
+/**
+ * `meta: null` — корректный ответ «не найдено»: Stremio берёт страницу другого
+ * провайдера (Cinemeta и т.п.) вместо того, чтобы подставлять нашу.
+ */
+const NOT_FOUND = { meta: null as unknown as MetaDetail };
+
 export async function metaHandler(args: { type: ContentType; id: string }) {
-  let releaseId = parseAnixartId(args.id);
+  // Страницы чужих тайтлов (tt..., kt...) не перехватываем:
+  // для них метаданные отдаёт Cinemeta, Anixio добавляет только стримы.
+  const releaseId = parseAnixartId(args.id);
 
   if (!releaseId) {
-    releaseId = await resolveToAnixart(args.type, args.id);
-  }
-
-  if (!releaseId) {
-    return { meta: {} as MetaDetail };
+    return NOT_FOUND;
   }
 
   try {

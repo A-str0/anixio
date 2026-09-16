@@ -1,9 +1,11 @@
-import { addonBuilder } from "stremio-addon-sdk";
+import { addonBuilder, type Manifest } from "stremio-addon-sdk";
 import { catalogHandler } from "./catalog";
 import { metaHandler } from "./meta";
 import { streamHandler } from "./stream";
 
-const builder = new addonBuilder({
+// `stremioAddonsConfig` нужен для проверки подписи stremio-addons.net,
+// но в типах SDK этого поля нет — поэтому манифест описан отдельно и приведён к Manifest.
+const manifest = {
   id: "community.anixio",
   version: "1.0.0",
   name: "Anixio",
@@ -32,7 +34,9 @@ const builder = new addonBuilder({
     { id: "anixart_genre_19", name: "Anixart — Сёнен", type: "series" },
     { id: "anixart_genre_25", name: "Anixart — Исэкай", type: "series" },
   ],
-});
+};
+
+const builder = new addonBuilder(manifest as Manifest);
 
 builder.defineCatalogHandler(catalogHandler);
 builder.defineMetaHandler(metaHandler);

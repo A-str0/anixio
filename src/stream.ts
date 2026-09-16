@@ -68,6 +68,31 @@ async function resolveStream(label: string, sourceUrl: string): Promise<Stream |
   }
 }
 
+interface AnixartEpisode {
+  position?: number;
+  name?: string;
+  url?: string;
+}
+
+/**
+ * Выбор серий релиза под запрос Stremio.
+ *
+ * Нумерация у источников разная: у сериалов position = 1..N, у фильмов и
+ * спешлов один элемент с position = 0 («Смотреть онлайн»).
+ */
+function pickEpisodes(episodes: AnixartEpisode[], target: number | null): AnixartEpisode[] {
+  if (target === null) return episodes;
+
+  const exact = episodes.filter((ep) => ep.position === target);
+  if (exact.length > 0) return exact;
+
+  // Релиз без разбивки на серии — фильм или спешел. Для второй серии и дальше
+  // он не годится: это другой контент, лучше пустой ответ.
+  if (target <= 1 && episodes.length === 1) return episodes;
+
+  return [];
+}
+
 export async function streamHandler(args: { type: ContentType; id: string }): Promise<{ streams: Stream[] }> {
   let episodeInfo = parseAnixartEpisodeId(args.id);
   let releaseId = episodeInfo?.releaseId ?? parseAnixartId(args.id);
@@ -121,8 +146,7 @@ export async function streamHandler(args: { type: ContentType; id: string }): Pr
 
         const episodes = episodesResult.episodes || [];
 
-        for (const ep of episodes) {
-          if (targetEpisode !== null && ep.position !== targetEpisode) continue;
+        for (const ep of pickEpisodes(episodes, targetEpisode)) {
           if (!ep.url) continue;
           if (streams.length >= 50) break;
 

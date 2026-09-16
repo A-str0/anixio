@@ -1,25 +1,9 @@
 import { Anixart, FilterSortType } from "anixapi";
-import type { Args, MetaPreview, ContentType } from "stremio-addon-sdk";
-import { posterThumbUrl, anixartId } from "./utils";
-import { scoreRelease } from "./resolve";
+import type { Args, ContentType } from "stremio-addon-sdk";
+import { toCatalogMetas, type AnixartRelease } from "./imdb";
 
 const client = new Anixart({});
 const CINEMETA_BASE = "https://v3-cinemeta.strem.io";
-
-function releaseTypeToStremio(release: any): ContentType {
-  if (release.category?.id === 2) return "movie";
-  return "series";
-}
-
-function toMetaPreview(release: any, enrich?: { name?: string; poster?: string }): MetaPreview {
-  return {
-    id: anixartId(release.id),
-    type: releaseTypeToStremio(release),
-    name: enrich?.name || release.title_ru || release.title_original || "",
-    poster: enrich?.poster || posterThumbUrl(release.poster),
-    posterShape: "regular" as const,
-  };
-}
 
 export async function catalogHandler(args: Args) {
   const { type, id, extra } = args;
@@ -33,19 +17,26 @@ export async function catalogHandler(args: Args) {
   const search = extra.search as string | undefined;
 
   try {
-    if (search) {
-      return await searchCatalog(type, search);
+    const releases: AnixartRelease[] = search
+      ? await searchAnixartReleases(search)
+      : await fetchAnixartCatalog(id, page);
+
+    const metas = await toCatalogMetas(releases);
+
+    // Поиск по каталогу может совпасть только с Cinemeta: добавляем и эти тайтлы,
+    // иначе пользователь увидит пустую выдачу для аниме, которого нет в Anixart.
+    if (search && metas.length === 0) {
+      return { metas: await searchCinemeta(type as ContentType, search) };
     }
 
-    const releases = await fetchAnixartCatalog(id, page);
-    return { metas: releases.map((r) => toMetaPreview(r)) };
+    return { metas, cacheMaxAge: 86400 };
   } catch (err) {
     console.error("Catalog error:", err);
     return { metas: [] };
   }
 }
 
-async function fetchAnixartCatalog(id: string, page: number): Promise<any[]> {
+async function fetchAnixartCatalog(id: string, page: number): Promise<AnixartRelease[]> {
   switch (id) {
     case "anixart_popular":
       return (await client.endpoints.filter.filter(page, { sort: FilterSortType.SortPopular })).content || [];
@@ -64,120 +55,68 @@ async function fetchAnixartCatalog(id: string, page: number): Promise<any[]> {
   }
 }
 
-async function searchAnixartReleases(query: string): Promise<any[]> {
+async function searchAnixartReleases(query: string): Promise<AnixartRelease[]> {
   const seen = new Set<number>();
-  const releases: any[] = [];
+  const releases: AnixartRelease[] = [];
 
-  const addResults = (content: any[]) => {
-    for (const r of content) {
-      if (!seen.has(r.id)) {
-        seen.add(r.id);
-        releases.push(r);
+  const addResults = (content: AnixartRelease[]) => {
+    for (const release of content) {
+      if (!seen.has(release.id)) {
+        seen.add(release.id);
+        releases.push(release);
       }
     }
   };
 
-  const [v2, v1] = await Promise.allSettled([
+  const searches = await Promise.allSettled([
     (async () => {
-      for (let p = 0; p < 2; p++) {
-        const r = await client.endpoints.search.releaseSearch(p, { page: p, query, searchBy: 0 });
-        if (!r.content || r.content.length === 0) break;
-        addResults(r.content);
+      for (let page = 0; page < 2; page++) {
+        const result = await client.endpoints.search.releaseSearch(page, { page, query, searchBy: 0 });
+        if (!result.content || result.content.length === 0) break;
+        addResults(result.content);
       }
     })(),
     (async () => {
-      for (let p = 0; p < 2; p++) {
-        const r = await client.call<any, any>({
-          path: `/search/releases/${p}`,
+      for (let page = 0; page < 2; page++) {
+        const result = await client.call<any, any>({
+          path: `/search/releases/${page}`,
           method: "POST",
-          json: { page: p, query, searchBy: 0 },
+          json: { page, query, searchBy: 0 },
         });
-        if (!r.content || r.content.length === 0) break;
-        addResults(r.content);
+        if (!result.content || result.content.length === 0) break;
+        addResults(result.content);
       }
     })(),
   ]);
+
+  for (const search of searches) {
+    if (search.status === "rejected") {
+      console.error("Anixart search failed:", search.reason);
+    }
+  }
 
   return releases;
 }
 
-interface CinemetaMeta {
-  id: string;
-  name: string;
-  poster?: string;
-  type?: ContentType;
-  releaseInfo?: string;
-}
-
-async function searchCinemeta(type: string, query: string): Promise<CinemetaMeta[]> {
+async function searchCinemeta(type: ContentType, query: string) {
   try {
     const url = `${CINEMETA_BASE}/catalog/${type}/top/search=${encodeURIComponent(query)}.json`;
-    const resp = await fetch(url);
+    const resp = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (!resp.ok) return [];
-    const data = (await resp.json()) as { metas?: CinemetaMeta[] };
-    return data.metas || [];
-  } catch {
+    const data = (await resp.json()) as { metas?: Array<{ id: string; type?: ContentType; name: string; poster?: string }> };
+
+    return (data.metas || [])
+      .filter((item) => item.id.startsWith("tt"))
+      .slice(0, 30)
+      .map((item) => ({
+        id: item.id,
+        type: item.type || type,
+        name: item.name,
+        poster: item.poster,
+        posterShape: "regular" as const,
+      }));
+  } catch (err) {
+    console.error("Cinemeta search failed:", err);
     return [];
   }
-}
-
-function matchWithCinemeta(anixartReleases: any[], cinemetaResults: CinemetaMeta[]): MetaPreview[] {
-  const used = new Set<string>();
-  const enriched: MetaPreview[] = [];
-
-  for (const release of anixartReleases) {
-    let bestMatch: CinemetaMeta | null = null;
-    let bestScore = 0;
-
-    for (const cm of cinemetaResults) {
-      if (used.has(cm.id)) continue;
-      const year = cm.releaseInfo ? parseInt(cm.releaseInfo, 10) || null : null;
-      const score = scoreRelease(cm.name, release, undefined, year);
-      if (score > bestScore) {
-        bestScore = score;
-        bestMatch = cm;
-      }
-    }
-
-    if (bestMatch && bestScore >= 50) {
-      used.add(bestMatch.id);
-      enriched.push(toMetaPreview(release, {
-        name: bestMatch.name,
-        poster: bestMatch.poster,
-      }));
-    } else {
-      enriched.push(toMetaPreview(release));
-    }
-  }
-
-  return enriched;
-}
-
-async function searchCatalog(type: string, query: string) {
-  const [anixartResults, cinemetaResults] = await Promise.all([
-    searchAnixartReleases(query),
-    searchCinemeta(type, query),
-  ]);
-
-  if (anixartResults.length === 0 && cinemetaResults.length === 0) {
-    return { metas: [] as MetaPreview[] };
-  }
-
-  if (anixartResults.length > 0 && cinemetaResults.length > 0) {
-    return { metas: matchWithCinemeta(anixartResults, cinemetaResults) };
-  }
-
-  if (anixartResults.length > 0) {
-    return { metas: anixartResults.map((r) => toMetaPreview(r)) };
-  }
-
-  return {
-    metas: cinemetaResults.map((cm) => ({
-      id: cm.id,
-      type: cm.type || (type as ContentType),
-      name: cm.name,
-      poster: cm.poster,
-      posterShape: "regular" as const,
-    })) as MetaPreview[],
-  };
 }

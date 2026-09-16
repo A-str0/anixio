@@ -3,15 +3,18 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.metaHandler = metaHandler;
 const anixapi_1 = require("anixapi");
 const utils_1 = require("./utils");
-const resolve_1 = require("./resolve");
 const client = new anixapi_1.Anixart({});
+/**
+ * `meta: null` — корректный ответ «не найдено»: Stremio берёт страницу другого
+ * провайдера (Cinemeta и т.п.) вместо того, чтобы подставлять нашу.
+ */
+const NOT_FOUND = { meta: null };
 async function metaHandler(args) {
-    let releaseId = (0, utils_1.parseAnixartId)(args.id);
+    // Страницы чужих тайтлов (tt..., kt...) не перехватываем:
+    // для них метаданные отдаёт Cinemeta, Anixio добавляет только стримы.
+    const releaseId = (0, utils_1.parseAnixartId)(args.id);
     if (!releaseId) {
-        releaseId = await (0, resolve_1.resolveToAnixart)(args.type, args.id);
-    }
-    if (!releaseId) {
-        return { meta: {} };
+        return NOT_FOUND;
     }
     try {
         const result = await client.endpoints.release.release(releaseId);
