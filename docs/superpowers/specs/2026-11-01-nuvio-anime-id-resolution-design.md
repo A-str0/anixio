@@ -1,13 +1,13 @@
 ---
 artifact: spec
-status: approved
+status: draft
 intent: "User reports that streams are missing when opening Toradora and Love Through a Prism from Nuvio search, and approves support for MAL, AniList, and Kitsu IDs."
 intent_sha256: not applicable
 ---
 
 # Nuvio Anime ID Resolution
 
-**Status:** Approved
+**Status:** Draft for final user review
 **Date:** 2026-11-01
 
 ## Problem
@@ -53,8 +53,8 @@ Make Anixio eligible to provide streams for anime opened from Nuvio's native sea
 
 ## Approval record
 
-- **Decision:** User approved the proposed design and reviewed this specification.
-- **Evidence:** User replied “давай” to the design proposal and “норм” after reviewing the specification on 2026-11-01.
+- **Decision:** User approved the proposed design and requested the required formal fields. This revised specification awaits final review.
+- **Evidence:** User replied “давай” to the design proposal, “норм” after reviewing its first draft, and “да” to adding the formal fields on 2026-11-01.
 - **Limits:** Support only the approved `mal`, `anilist`, and `kitsu` namespaces; preserve direct Anixart and IMDb behavior; no unrelated UI or provider work.
 
 ## Known deployment observation
