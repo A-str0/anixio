@@ -1,6 +1,13 @@
+---
+artifact: spec
+status: approved
+intent: "User reports that streams are missing when opening Toradora and Love Through a Prism from Nuvio search, and approves support for MAL, AniList, and Kitsu IDs."
+intent_sha256: not applicable
+---
+
 # Nuvio Anime ID Resolution
 
-**Status:** Draft for user review  
+**Status:** Approved
 **Date:** 2026-11-01
 
 ## Problem
@@ -31,14 +38,24 @@ Make Anixio eligible to provide streams for anime opened from Nuvio's native sea
 
 `Nuvio search item → manifest prefix match → streamHandler → parse provider ID/episode → fetch provider metadata → search and score Anixart releases → retrieve selected episode streams`.
 
-## Verification and acceptance criteria
+## Functional requirements
 
-- The built manifest advertises `mal`, `anilist`, and `kitsu` in addition to existing prefixes.
-- Nuvio-style IDs for all three namespaces pass the addon's stream-prefix eligibility check.
-- MAL IDs for Toradora (`mal:4224`) and Prism Rondo (`mal:63019`) resolve to Anixart releases `631` and `20587`, respectively.
-- AniList and Kitsu IDs for the same titles resolve through their corresponding metadata lookups; episode suffixes continue to select the requested episode.
-- Direct Anixart IDs still return streams; IMDb resolution remains supported.
-- `npm run build` succeeds and generated `dist/` matches `src/`.
+- **FR-1 — Nuvio prefix eligibility:** The manifest advertises `mal`, `anilist`, and `kitsu` in addition to existing prefixes. IDs from each namespace pass the addon's stream-prefix eligibility check.
+- **FR-2 — Provider ID resolution:** The resolver maps AniList, MAL, and Kitsu IDs to metadata, then reuses Anixart search and release scoring. `mal:4224` resolves to Toradora release `631`; `mal:63019` resolves to Prism Rondo release `20587`.
+- **FR-3 — Episode selection:** Provider IDs with an optional `:season:episode` suffix select the requested episode.
+- **FR-4 — Existing identifier compatibility:** Direct Anixart IDs and IMDb IDs continue to resolve and return streams.
+
+## Non-functional requirements
+
+- **NFR-1 — Safe failure:** Invalid IDs, provider errors, missing metadata, and unmatched releases return an empty stream list.
+- **NFR-2 — Cache resilience:** Transient provider failures are not cached as negative results for the full positive-cache TTL.
+- **NFR-3 — Dependency and build constraints:** Add no runtime dependency. `npm run build` succeeds, and generated `dist/` matches `src/`.
+
+## Approval record
+
+- **Decision:** User approved the proposed design and reviewed this specification.
+- **Evidence:** User replied “давай” to the design proposal and “норм” after reviewing the specification on 2026-11-01.
+- **Limits:** Support only the approved `mal`, `anilist`, and `kitsu` namespaces; preserve direct Anixart and IMDb behavior; no unrelated UI or provider work.
 
 ## Known deployment observation
 
