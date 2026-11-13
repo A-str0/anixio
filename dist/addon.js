@@ -19,7 +19,7 @@ const manifest = {
     logo: "https://s.anixmirai.com/posters/thumbnails/default.jpg",
     resources: ["catalog", "meta", "stream"],
     types: ["series", "movie"],
-    idPrefixes: ["anixart", "tt"],
+    idPrefixes: ["anixart", "tt", "mal", "anilist", "kitsu"],
     catalogs: [
         { id: "anixart_popular", name: "Anixart — Популярное", type: "series" },
         { id: "anixart_ongoing", name: "Anixart — Онгоинги", type: "series" },

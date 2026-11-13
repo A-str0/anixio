@@ -16,25 +16,108 @@ function parseImdbId(id) {
         episode: match[3] ? parseInt(match[3], 10) : undefined,
     };
 }
-async function fetchCinemetaMeta(type, imdbId) {
-    try {
-        const url = `${CINEMETA_BASE}/meta/${type}/${imdbId}.json`;
-        const resp = await fetch(url);
-        if (!resp.ok)
-            return null;
-        const data = (await resp.json());
-        const name = data.meta?.name;
-        if (!name)
-            return null;
-        const year = data.meta?.year || data.meta?.releaseInfo || null;
-        return { name, year: year ? parseInt(year, 10) || null : null };
+function isTransientProviderStatus(status) {
+    return status === 408 || status === 429 || status >= 500;
+}
+function parseAnimeProviderId(id) {
+    const match = id.match(/^(mal|anilist|kitsu):(\d+)(?::(\d+):(\d+))?$/);
+    if (!match || Number(match[2]) <= 0)
+        return null;
+    return {
+        provider: match[1],
+        baseId: match[2],
+        season: match[3] ? Number(match[3]) : undefined,
+        episode: match[4] ? Number(match[4]) : undefined,
+    };
+}
+function uniqueTitles(values) {
+    const titles = [];
+    const seen = new Set();
+    for (const value of values) {
+        if (typeof value !== "string")
+            continue;
+        const title = value.trim();
+        const key = normalize(title);
+        if (!title || !key || seen.has(key))
+            continue;
+        seen.add(key);
+        titles.push(title);
     }
-    catch {
+    return titles;
+}
+function parseYear(value) {
+    if (typeof value === "number" && Number.isInteger(value) && value > 0)
+        return value;
+    const match = String(value ?? "").match(/\b\d{4}\b/);
+    return match ? Number(match[0]) : null;
+}
+async function fetchAnilistMetadata(provider, id) {
+    const isMal = provider === "mal";
+    const selector = isMal ? "idMal: $idMal" : "id: $id";
+    const variable = isMal ? "idMal" : "id";
+    const query = `query($${variable}: Int!){Media(${selector},type:ANIME){title{romaji english native} synonyms startDate{year}}}`;
+    const resp = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, variables: { [variable]: Number(id) } }),
+    });
+    if (!resp.ok) {
+        if (isTransientProviderStatus(resp.status))
+            throw new Error(`AniList request failed: ${resp.status}`);
         return null;
     }
+    const data = (await resp.json());
+    if (data?.errors?.length)
+        throw new Error("AniList GraphQL request failed");
+    const media = data?.data?.Media;
+    if (!media)
+        return null;
+    const titles = uniqueTitles([
+        media.title?.romaji,
+        media.title?.english,
+        media.title?.native,
+        ...(Array.isArray(media.synonyms) ? media.synonyms : []),
+    ]);
+    return titles.length > 0 ? { titles, year: parseYear(media.startDate?.year) } : null;
+}
+async function fetchKitsuMetadata(id) {
+    const resp = await fetch(`https://kitsu.io/api/edge/anime/${id}`);
+    if (!resp.ok) {
+        if (isTransientProviderStatus(resp.status))
+            throw new Error(`Kitsu request failed: ${resp.status}`);
+        return null;
+    }
+    const data = (await resp.json());
+    const attributes = data?.data?.attributes;
+    if (!attributes)
+        return null;
+    const alternateTitles = attributes.titles && typeof attributes.titles === "object"
+        ? Object.values(attributes.titles)
+        : [];
+    const titles = uniqueTitles([
+        attributes.canonicalTitle,
+        ...alternateTitles,
+        ...(Array.isArray(attributes.abbreviatedTitles) ? attributes.abbreviatedTitles : []),
+    ]);
+    return titles.length > 0 ? { titles, year: parseYear(attributes.startDate) } : null;
+}
+async function fetchCinemetaMeta(type, imdbId) {
+    const url = `${CINEMETA_BASE}/meta/${type}/${imdbId}.json`;
+    const resp = await fetch(url);
+    if (!resp.ok) {
+        if (isTransientProviderStatus(resp.status))
+            throw new Error(`Cinemeta request failed: ${resp.status}`);
+        return null;
+    }
+    const data = (await resp.json());
+    const name = data.meta?.name;
+    if (!name)
+        return null;
+    const year = data.meta?.year || data.meta?.releaseInfo || null;
+    return { name, year: year ? parseInt(year, 10) || null : null };
 }
 function normalize(t) {
-    return t.toLowerCase().replace(/[^a-zа-яё0-9]/g, "");
+    return t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 /**
  * Номер сезона, выраженный в названии релиза.
@@ -157,6 +240,7 @@ function scoreRelease(searchTitle, release, season, year) {
 async function searchCandidates(query, year) {
     const seen = new Set();
     const results = [];
+    let hadSearchFailure = false;
     const addResults = (content) => {
         for (const r of content) {
             if (!seen.has(r.id)) {
@@ -174,7 +258,7 @@ async function searchCandidates(query, year) {
                         page,
                         query: q,
                         searchBy: 0,
-                    });
+                    }, { throwOnApiError: true });
                     if (!r.content || r.content.length === 0)
                         break;
                     items.push(...r.content);
@@ -188,6 +272,7 @@ async function searchCandidates(query, year) {
                         path: `/search/releases/${page}`,
                         method: "POST",
                         json: { page, query: q, searchBy: 0 },
+                        throwOnApiError: true,
                     });
                     if (!r.content || r.content.length === 0)
                         break;
@@ -196,6 +281,8 @@ async function searchCandidates(query, year) {
                 return items;
             })(),
         ]);
+        if (v2.status === "rejected" || v1.status === "rejected")
+            hadSearchFailure = true;
         if (v2.status === "fulfilled")
             addResults(v2.value);
         if (v1.status === "fulfilled")
@@ -212,15 +299,15 @@ async function searchCandidates(query, year) {
             if (shortQuery.length >= 3)
                 await trySearch(shortQuery);
         }
-        return results;
+        return { candidates: results, hadSearchFailure };
     }
     const dashIdx = query.indexOf(" - ");
     if (dashIdx > 0) {
         const shortQuery = query.substring(0, dashIdx).trim();
         if (await trySearch(shortQuery))
-            return results;
+            return { candidates: results, hadSearchFailure };
     }
-    return results;
+    return { candidates: results, hadSearchFailure };
 }
 function titleVariations(title) {
     if (!title)
@@ -236,27 +323,27 @@ function titleVariations(title) {
     return [...variations];
 }
 async function fetchAnilistRomaji(title) {
-    try {
-        const resp = await fetch("https://graphql.anilist.co", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                query: `query($s: String){Media(search:$s,type:ANIME){title{romaji}}}`,
-                variables: { s: title },
-            }),
-        });
-        if (!resp.ok)
-            return null;
-        const data = (await resp.json());
-        return data?.data?.Media?.title?.romaji || null;
-    }
-    catch {
+    const resp = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            query: `query($s: String){Media(search:$s,type:ANIME){title{romaji}}}`,
+            variables: { s: title },
+        }),
+    });
+    if (!resp.ok) {
+        if (isTransientProviderStatus(resp.status))
+            throw new Error(`AniList request failed: ${resp.status}`);
         return null;
     }
+    const data = (await resp.json());
+    if (data?.errors?.length)
+        throw new Error("AniList GraphQL request failed");
+    return data?.data?.Media?.title?.romaji || null;
 }
 /**
- * Кэш соответствий IMDb → Anixart: резолвинг дорогое (Cinemeta + AniList +
- * до четырёх запросов к поиску Anixart), а серию просят за один просмотр много раз.
+ * Кэш соответствий внешних ID → Anixart: резолвинг требует запросов к
+ * провайдеру метаданных и поиска Anixart, а эпизоды сериала просят много раз.
  */
 const RESOLVE_TTL_MS = 6 * 60 * 60 * 1000;
 const RESOLVE_CACHE_SIZE = 3000;
@@ -266,7 +353,14 @@ async function resolveToAnixart(type, id) {
     const cached = resolveCache.get(cacheKey);
     if (cached && cached.expires > Date.now())
         return cached.id;
-    const resolved = await lookupAnixart(type, id);
+    let resolved;
+    try {
+        resolved = await lookupAnixart(type, id);
+    }
+    catch {
+        // Do not cache provider or network failures as long-lived negative results.
+        return null;
+    }
     if (resolveCache.size >= RESOLVE_CACHE_SIZE) {
         const oldest = resolveCache.keys().next().value;
         if (oldest !== undefined)
@@ -276,27 +370,55 @@ async function resolveToAnixart(type, id) {
     return resolved;
 }
 async function lookupAnixart(type, id) {
-    const parsed = parseImdbId(id);
-    if (!parsed)
+    const imdbId = parseImdbId(id);
+    const providerId = imdbId ? null : parseAnimeProviderId(id);
+    let metadata;
+    let absoluteSeason;
+    let hadSearchFailure = false;
+    if (imdbId) {
+        const meta = await fetchCinemetaMeta(type, imdbId.baseId);
+        if (!meta)
+            return null;
+        // Cinemeta can represent one absolute season as season 1.
+        absoluteSeason = seasonFromTitle(meta.name) ?? imdbId.season;
+        const romaji = await fetchAnilistRomaji(meta.name);
+        metadata = { titles: uniqueTitles([romaji, meta.name]), year: meta.year };
+    }
+    else {
+        if (!providerId)
+            return null;
+        metadata = providerId.provider === "kitsu"
+            ? await fetchKitsuMetadata(providerId.baseId)
+            : await fetchAnilistMetadata(providerId.provider, providerId.baseId);
+        if (!metadata)
+            return null;
+        absoluteSeason = seasonFromTitle(metadata.titles[0]) ?? providerId.season;
+    }
+    if (metadata.titles.length === 0)
         return null;
-    const meta = await fetchCinemetaMeta(type, parsed.baseId);
-    if (!meta)
+    const candidateById = new Map();
+    for (const title of metadata.titles.slice(0, 6)) {
+        const search = await searchCandidates(title, metadata.year);
+        hadSearchFailure ||= search.hadSearchFailure;
+        for (const candidate of search.candidates)
+            candidateById.set(candidate.id, candidate);
+        if (search.candidates.some((candidate) => scoreRelease(title, candidate, absoluteSeason, metadata.year) >= 60)) {
+            break;
+        }
+    }
+    const candidates = [...candidateById.values()];
+    if (candidates.length === 0) {
+        if (hadSearchFailure)
+            throw new Error("Anixart search failed");
         return null;
-    // Если страница Cinemeta сама по себе один сезон ("... 2nd Season"), то Stremio
-    // просит сезон 1 внутри неё, а в Anixart этот релиз помечен вторым сезоном.
-    const absoluteSeason = seasonFromTitle(meta.name) ?? parsed.season;
-    const romaji = await fetchAnilistRomaji(meta.name);
-    const searchQuery = romaji || meta.name;
-    const candidates = await searchCandidates(searchQuery, meta.year);
-    if (candidates.length === 0)
-        return null;
+    }
     let bestId = null;
     let bestScore = 0;
     let bestEpisodes = -1;
-    const queries = [...new Set([romaji, ...titleVariations(meta.name), ...titleVariations(romaji)].filter(Boolean))];
+    const queries = uniqueTitles(metadata.titles.flatMap(titleVariations));
     for (const q of queries) {
         for (const r of candidates) {
-            const score = scoreRelease(q, r, absoluteSeason, meta.year);
+            const score = scoreRelease(q, r, absoluteSeason, metadata.year);
             if (score <= 0)
                 continue;
             // При равных оценках берём релиз с бо́льшим числом серий: настоящих серий
@@ -311,5 +433,7 @@ async function lookupAnixart(type, id) {
     }
     // Совпадения нет — лучше отдать пустой ответ, чем присвоить чужому тайтлу
     // серии из аниме, найденного «первым попавшимся».
+    if (bestScore < 60 && hadSearchFailure)
+        throw new Error("Anixart search failed");
     return bestScore >= 60 ? bestId : null;
 }
