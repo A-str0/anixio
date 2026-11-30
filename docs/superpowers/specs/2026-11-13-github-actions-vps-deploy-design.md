@@ -27,7 +27,7 @@ Integrate the current local application behavior, including commits `bd3d789` an
 
 1. Preserve the working tree and its uncommitted Nuvio changes. Integrate application commits `bd3d789` and `2cb725e`, plus the Nuvio changes, with the latest remote `main` and its bounded stream-resolution changes. Preserve IMDb-linked catalog previews and the corrected `stremioAddonsConfig` object shape. Do not reset, discard, or overwrite unrelated untracked files.
 2. Add a GitHub Actions workflow for pull requests to `main` and pushes to `main`. Run Node.js 22, `npm ci`, `node --import tsx --test test/*.test.ts`, `npm run build`, a check that generated `dist/` is current, and a Docker image build.
-3. On a successful push to `main`, build the Docker image on the GitHub runner and send it to the VPS over SSH. Use a dedicated `anixio-deploy` account and a separate Actions secret named `DEPLOY_SSH_KEY`; do not use the existing root private key.
+3. On a successful push to `main`, build the Docker image on the GitHub runner and send it to the VPS over SSH. Use a dedicated `anixio-deploy` account and a separate Actions secret named `DEPLOY_SSH_KEY`; do not use the existing root private key. Allow this account to invoke only a root-owned deployment helper through narrowly scoped `sudo`; do not grant general Docker access.
 4. On the VPS, preserve the current image as a rollback image, load the new image, and recreate only the `anixio` Compose service. Do not change the Compose file or Caddy configuration.
 5. Check `https://anixio.barigadogram.ru/manifest.json` after deployment. Require HTTP success and the `anixart`, `tt`, `mal`, `anilist`, and `kitsu` prefixes. Restore the previous image and service if deployment or this check fails.
 6. Remove `vercel.json` and `serverless.js`. Remove the Vercel section from `README.md`, the `.vercel` ignore entry, and stale active Vercel deployment instructions from `AGENTS.md`. Keep historical planning records unchanged.
@@ -43,7 +43,7 @@ Integrate the current local application behavior, including commits `bd3d789` an
 
 ## Non-functional requirements
 
-- **NFR-1 — Credential safety:** Never commit the private deployment key. Use a dedicated SSH account and key. Do not expose the secret to pull-request code.
+- **NFR-1 — Credential safety:** Never commit the private deployment key. Use a dedicated SSH account and key. Allow the account to invoke only a root-owned deployment helper through narrowly scoped `sudo`; do not grant general Docker access. Do not expose the secret to pull-request code.
 - **NFR-2 — Safe deployments:** Serialize production deployments. Keep the current service available until the new image is ready, and keep a rollback path.
 - **NFR-3 — Runtime stability:** Add no runtime dependencies. Build with the repository's Node.js 22 Docker base image.
 - **NFR-4 — Observable verification:** CI reports test, build, generated-output, and Docker-build results. CD reports the remote service result and manifest check.
@@ -72,3 +72,4 @@ Integrate the current local application behavior, including commits `bd3d789` an
 - **Source synchronization approval:** User approved integrating the local Nuvio changes with the newer remote `main` before enabling automatic deployment.
 - **Design approval:** User approved the recommended CI, SSH-based Docker deployment, rollback, domain health check, and Vercel removal design on 2026-11-13.
 - **Scope clarification:** User approved preserving local application commits `bd3d789` and `2cb725e` with the Nuvio changes before synchronization on 2026-11-13.
+- **Deployment access clarification:** User approved restricting `anixio-deploy` to a root-owned deployment helper through narrowly scoped `sudo`, with no general Docker access, on 2026-11-13.

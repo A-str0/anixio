@@ -1,9 +1,13 @@
 import { Anixart } from "anixapi";
 import type { ContentType } from "stremio-addon-sdk";
+import { withTimeout, STEP_TIMEOUT_MS } from "./utils";
 
 const client = new Anixart({});
 
 const CINEMETA_BASE = "https://v3-cinemeta.strem.io";
+// The romaji lookup only refines the search query (meta.name is the fallback), so a stalled
+// AniList must not eat the budget of the Anixart search that actually matters.
+const ANILIST_TIMEOUT_MS = 3_000;
 
 interface CinemetaMeta {
   meta: {
@@ -83,6 +87,7 @@ async function fetchAnilistMetadata(provider: "mal" | "anilist", id: string): Pr
   const query = `query($${variable}: Int!){Media(${selector},type:ANIME){title{romaji english native} synonyms startDate{year}}}`;
   const resp = await fetch("https://graphql.anilist.co", {
     method: "POST",
+    signal: AbortSignal.timeout(STEP_TIMEOUT_MS),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables: { [variable]: Number(id) } }),
   });
@@ -106,7 +111,9 @@ async function fetchAnilistMetadata(provider: "mal" | "anilist", id: string): Pr
 }
 
 async function fetchKitsuMetadata(id: string): Promise<AnimeMetadata | null> {
-  const resp = await fetch(`https://kitsu.io/api/edge/anime/${id}`);
+  const resp = await fetch(`https://kitsu.io/api/edge/anime/${id}`, {
+    signal: AbortSignal.timeout(STEP_TIMEOUT_MS),
+  });
   if (!resp.ok) {
     if (isTransientProviderStatus(resp.status)) throw new Error(`Kitsu request failed: ${resp.status}`);
     return null;
@@ -129,7 +136,7 @@ async function fetchKitsuMetadata(id: string): Promise<AnimeMetadata | null> {
 
 async function fetchCinemetaMeta(type: ContentType, imdbId: string): Promise<{ name: string; year: number | null } | null> {
   const url = `${CINEMETA_BASE}/meta/${type}/${imdbId}.json`;
-  const resp = await fetch(url);
+  const resp = await fetch(url, { signal: AbortSignal.timeout(STEP_TIMEOUT_MS) });
   if (!resp.ok) {
     if (isTransientProviderStatus(resp.status)) throw new Error(`Cinemeta request failed: ${resp.status}`);
     return null;
@@ -298,40 +305,52 @@ async function searchCandidates(query: string, year: number | null): Promise<Can
     }
   };
 
+  // anixapi does not forward AbortSignal, so each search leg is bounded by withTimeout and a
+  // failed or stalled leg simply contributes no results.
   const trySearch = async (q: string): Promise<boolean> => {
-    const [v2, v1] = await Promise.allSettled([
-      (async () => {
-        const items: any[] = [];
-        for (let page = 0; page < 2; page++) {
-          const r = await client.endpoints.search.releaseSearch(page, {
-            page,
-            query: q,
-            searchBy: 0,
-          }, { throwOnApiError: true });
-          if (!r.content || r.content.length === 0) break;
-          items.push(...r.content);
-        }
-        return items;
-      })(),
-      (async () => {
-        const items: any[] = [];
-        for (let page = 0; page < 2; page++) {
-          const r = await client.call<any, any>({
-            path: `/search/releases/${page}`,
-            method: "POST",
-            json: { page, query: q, searchBy: 0 },
-            throwOnApiError: true,
-          });
-          if (!r.content || r.content.length === 0) break;
-          items.push(...r.content);
-        }
-        return items;
-      })(),
+    const [v2, v1] = await Promise.all([
+      withTimeout(
+        (async () => {
+          const items: any[] = [];
+          for (let page = 0; page < 2; page++) {
+            const r = await client.endpoints.search.releaseSearch(page, {
+              page,
+              query: q,
+              searchBy: 0,
+            }, { throwOnApiError: true });
+            if (!r.content || r.content.length === 0) break;
+            items.push(...r.content);
+          }
+          return items;
+        })(),
+        STEP_TIMEOUT_MS,
+        null as any[] | null,
+        `anixart search v2 "${q}"`,
+      ),
+      withTimeout(
+        (async () => {
+          const items: any[] = [];
+          for (let page = 0; page < 2; page++) {
+            const r = await client.call<any, any>({
+              path: `/search/releases/${page}`,
+              method: "POST",
+              json: { page, query: q, searchBy: 0 },
+              throwOnApiError: true,
+            });
+            if (!r.content || r.content.length === 0) break;
+            items.push(...r.content);
+          }
+          return items;
+        })(),
+        STEP_TIMEOUT_MS,
+        null as any[] | null,
+        `anixart search v1 "${q}"`,
+      ),
     ]);
 
-    if (v2.status === "rejected" || v1.status === "rejected") hadSearchFailure = true;
-    if (v2.status === "fulfilled") addResults(v2.value);
-    if (v1.status === "fulfilled") addResults(v1.value);
+    if (v2 === null || v1 === null) hadSearchFailure = true;
+    if (v2) addResults(v2);
+    if (v1) addResults(v1);
     return results.length > 0;
   };
 
@@ -375,6 +394,7 @@ function titleVariations(title: string | null | undefined): string[] {
 async function fetchAnilistRomaji(title: string): Promise<string | null> {
   const resp = await fetch("https://graphql.anilist.co", {
     method: "POST",
+    signal: AbortSignal.timeout(ANILIST_TIMEOUT_MS),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       query: `query($s: String){Media(search:$s,type:ANIME){title{romaji}}}`,
