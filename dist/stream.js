@@ -124,17 +124,23 @@ async function streamHandler(args) {
     const elapsed = () => `after ${Date.now() - started} ms`;
     let episodeInfo = (0, utils_1.parseAnixartEpisodeId)(args.id);
     let releaseId = episodeInfo?.releaseId ?? (0, utils_1.parseAnixartId)(args.id);
+    const kitsuId = (0, resolve_1.parseKitsuId)(args.id);
     if (!releaseId) {
         const resolved = await (0, utils_1.withTimeout)((0, resolve_1.resolveToAnixart)(args.type, args.id), timeLeft(), null, `resolve ${args.id}`);
         if (resolved) {
             releaseId = resolved;
-            const parsed = args.id.match(/:(\d+):(\d+)$/);
-            if (parsed) {
-                episodeInfo = {
-                    releaseId: resolved,
-                    season: parseInt(parsed[1], 10),
-                    episode: parseInt(parsed[2], 10),
-                };
+            if (kitsuId?.episode !== undefined) {
+                episodeInfo = { releaseId: resolved, season: 1, episode: kitsuId.episode };
+            }
+            else {
+                const parsed = args.id.match(/:(\d+):(\d+)$/);
+                if (parsed) {
+                    episodeInfo = {
+                        releaseId: resolved,
+                        season: parseInt(parsed[1], 10),
+                        episode: parseInt(parsed[2], 10),
+                    };
+                }
             }
         }
     }

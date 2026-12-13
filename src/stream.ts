@@ -1,7 +1,7 @@
 import { Anixart, KodikParser, AniLibriaParser, SibnetParser } from "anixapi";
 import type { ContentType, Stream } from "stremio-addon-sdk";
 import { parseAnixartId, parseAnixartEpisodeId, withTimeout, mapLimit, STEP_TIMEOUT_MS } from "./utils";
-import { resolveToAnixart } from "./resolve";
+import { parseKitsuId, resolveToAnixart } from "./resolve";
 
 const client = new Anixart({});
 
@@ -163,18 +163,23 @@ export async function streamHandler(args: { type: ContentType; id: string }): Pr
 
   let episodeInfo = parseAnixartEpisodeId(args.id);
   let releaseId = episodeInfo?.releaseId ?? parseAnixartId(args.id);
+  const kitsuId = parseKitsuId(args.id);
 
   if (!releaseId) {
     const resolved = await withTimeout(resolveToAnixart(args.type, args.id), timeLeft(), null, `resolve ${args.id}`);
     if (resolved) {
       releaseId = resolved;
-      const parsed = args.id.match(/:(\d+):(\d+)$/);
-      if (parsed) {
-        episodeInfo = {
-          releaseId: resolved,
-          season: parseInt(parsed[1], 10),
-          episode: parseInt(parsed[2], 10),
-        };
+      if (kitsuId?.episode !== undefined) {
+        episodeInfo = { releaseId: resolved, season: 1, episode: kitsuId.episode };
+      } else {
+        const parsed = args.id.match(/:(\d+):(\d+)$/);
+        if (parsed) {
+          episodeInfo = {
+            releaseId: resolved,
+            season: parseInt(parsed[1], 10),
+            episode: parseInt(parsed[2], 10),
+          };
+        }
       }
     }
   }

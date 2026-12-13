@@ -28,6 +28,41 @@ function parseImdbId(id: string): { baseId: string; episode?: number; season?: n
   };
 }
 
+export function parseKitsuId(id: string): { animeId: string; episode?: number } | null {
+  const match = id.match(/^kitsu:([1-9]\d*)(?::([1-9]\d*))?$/);
+  if (!match) return null;
+  return match[2]
+    ? { animeId: match[1], episode: Number(match[2]) }
+    : { animeId: match[1] };
+}
+
+interface KitsuAnimeResponse {
+  data?: {
+    attributes?: {
+      canonicalTitle?: string | null;
+      titles?: { en?: string | null; en_jp?: string | null; ja_jp?: string | null };
+      startDate?: string | null;
+    };
+  };
+}
+
+export async function fetchKitsuMeta(animeId: string): Promise<{ name: string; year: number | null } | null> {
+  try {
+    const url = `https://kitsu.io/api/edge/anime/${encodeURIComponent(animeId)}`;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(STEP_TIMEOUT_MS) });
+    if (!resp.ok) return null;
+    const data = await resp.json() as KitsuAnimeResponse;
+    const attributes = data.data?.attributes;
+    const name = [attributes?.canonicalTitle, attributes?.titles?.en, attributes?.titles?.en_jp, attributes?.titles?.ja_jp]
+      .find((title) => typeof title === "string" && title.trim().length > 0);
+    if (!name) return null;
+    const year = attributes?.startDate?.match(/^(\d{4})/)?.[1];
+    return { name, year: year ? Number(year) : null };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchCinemetaMeta(type: ContentType, imdbId: string): Promise<{ name: string; year: number | null } | null> {
   try {
     const url = `${CINEMETA_BASE}/meta/${type}/${imdbId}.json`;
@@ -225,10 +260,15 @@ async function fetchAnilistRomaji(title: string): Promise<string | null> {
 }
 
 export async function resolveToAnixart(type: ContentType, id: string): Promise<number | null> {
-  const parsed = parseImdbId(id);
-  if (!parsed) return null;
+  const parsedImdb = parseImdbId(id);
+  const parsedKitsu = parseKitsuId(id);
+  if (!parsedImdb && !parsedKitsu) return null;
 
-  const meta = await fetchCinemetaMeta(type, parsed.baseId);
+  const meta = parsedImdb
+    ? await fetchCinemetaMeta(type, parsedImdb.baseId)
+    : parsedKitsu
+      ? await fetchKitsuMeta(parsedKitsu.animeId)
+      : null;
   if (!meta) return null;
 
   const romaji = await fetchAnilistRomaji(meta.name);
@@ -244,7 +284,7 @@ export async function resolveToAnixart(type: ContentType, id: string): Promise<n
   const queries = [romaji, ...titleVariations(meta.name)].filter(Boolean) as string[];
   for (const q of queries) {
     for (const r of candidates) {
-      const score = scoreRelease(q, r, parsed.season, meta.year);
+      const score = scoreRelease(q, r, parsedImdb?.season, meta.year);
       if (score > bestScore) {
         bestScore = score;
         bestId = r.id;
