@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fetchKitsuMeta, parseKitsuId } from "../src/resolve";
+import { fetchKitsuMeta, parseKitsuId, scoreRelease } from "../src/resolve";
 
 test("parses a Kitsu series ID", () => {
   assert.deepEqual(parseKitsuId("kitsu:419"), { animeId: "419" });
@@ -75,4 +75,32 @@ test("returns null for unsuccessful or unusable Kitsu metadata", async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("rejects malformed non-null Kitsu start dates", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const startDate of ["2005junk", "2005-02-30"]) {
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        data: { attributes: { canonicalTitle: "Mushishi", startDate } },
+      }), { status: 200 });
+      assert.equal(await fetchKitsuMeta("419"), null, startDate);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("scores a Japanese exact title above its sequel", () => {
+  const exact = { title_ru: "蟲師" };
+  const sequel = { title_ru: "蟲師 続章" };
+  assert.ok(scoreRelease("蟲師", exact, undefined, null) > scoreRelease("蟲師", sequel, undefined, null));
+});
+
+test("does not match an unrelated Japanese title", () => {
+  assert.equal(scoreRelease("進撃の巨人", { title_ru: "蟲師" }, undefined, null), 0);
+});
+
+test("does not treat empty-normalized titles as exact matches", () => {
+  assert.equal(scoreRelease("!!!", { title_ru: "!!!" }, undefined, null), 0);
 });

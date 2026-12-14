@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.matchesTargetEpisode = matchesTargetEpisode;
 exports.streamHandler = streamHandler;
 const anixapi_1 = require("anixapi");
 const utils_1 = require("./utils");
@@ -84,6 +85,9 @@ async function resolveStream(label, sourceUrl) {
         return null;
     }
 }
+function matchesTargetEpisode(position, targetEpisode) {
+    return targetEpisode === null || position === targetEpisode;
+}
 // Walks dubbers → sources → episodes and appends every matching episode to `out` as it is
 // found, so a deadline hit mid-walk still leaves the caller with whatever was collected.
 async function collectCandidates(releaseId, targetEpisode, out, expired) {
@@ -98,7 +102,7 @@ async function collectCandidates(releaseId, targetEpisode, out, expired) {
             const episodesResult = await (0, utils_1.withTimeout)(client.endpoints.episode.episodes(releaseId, dubber.id, source.id), utils_1.STEP_TIMEOUT_MS, null, `anixart episodes(${releaseId}, ${dubber.name}, ${source.name})`);
             const episodes = episodesResult?.episodes || [];
             for (const ep of episodes) {
-                if (targetEpisode !== null && ep.position !== targetEpisode)
+                if (!matchesTargetEpisode(ep.position, targetEpisode))
                     continue;
                 const url = ep.url ? cleanUrl(ep.url) : "";
                 if (!url)

@@ -99,6 +99,10 @@ async function resolveStream(label: string, sourceUrl: string): Promise<Stream |
   }
 }
 
+export function matchesTargetEpisode(position: number, targetEpisode: number | null): boolean {
+  return targetEpisode === null || position === targetEpisode;
+}
+
 // Walks dubbers → sources → episodes and appends every matching episode to `out` as it is
 // found, so a deadline hit mid-walk still leaves the caller with whatever was collected.
 async function collectCandidates(
@@ -136,7 +140,7 @@ async function collectCandidates(
       const episodes = episodesResult?.episodes || [];
 
       for (const ep of episodes) {
-        if (targetEpisode !== null && ep.position !== targetEpisode) continue;
+        if (!matchesTargetEpisode(ep.position, targetEpisode)) continue;
         const url = ep.url ? cleanUrl(ep.url) : "";
         if (!url) continue;
 

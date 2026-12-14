@@ -17,9 +17,12 @@ const builder = new stremio_addon_sdk_1.addonBuilder({
             signature: "eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0..IvOMvELdDFg5Bexp1KO-JA.oBCWVbenlaeReHsDbz-RbTXNWknjA9WHw3J_u6SYl9MYKrKS2EnJxDnsbJcvqAn5yGq1M-YEPsPyqZSh9BMflPXF5j8fY7xtcvZQzERkuwiEri5dvyB8N4EYvGBjfNWV.LCz5Bnx-FLm0ti41Shkbwg"
         }],
     logo: "https://s.anixmirai.com/posters/thumbnails/default.jpg",
-    resources: ["catalog", "meta", "stream"],
+    resources: [
+        "catalog",
+        { name: "meta", types: ["series", "movie"], idPrefixes: ["anixart", "tt"] },
+        { name: "stream", types: ["series", "movie"], idPrefixes: ["anixart", "tt", "kitsu"] },
+    ],
     types: ["series", "movie"],
-    idPrefixes: ["anixart", "tt", "kitsu"],
     catalogs: [
         { id: "anixart_popular", name: "Anixart — Популярное", type: "series" },
         { id: "anixart_ongoing", name: "Anixart — Онгоинги", type: "series" },

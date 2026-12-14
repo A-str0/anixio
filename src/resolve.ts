@@ -56,8 +56,14 @@ export async function fetchKitsuMeta(animeId: string): Promise<{ name: string; y
     const name = [attributes?.canonicalTitle, attributes?.titles?.en, attributes?.titles?.en_jp, attributes?.titles?.ja_jp]
       .find((title) => typeof title === "string" && title.trim().length > 0);
     if (!name) return null;
-    const year = attributes?.startDate?.match(/^(\d{4})/)?.[1];
-    return { name, year: year ? Number(year) : null };
+    let year: number | null = null;
+    if (attributes?.startDate != null) {
+      const match = /^(\d{4})-\d{2}-\d{2}$/.exec(attributes.startDate);
+      const date = new Date(`${attributes.startDate}T00:00:00.000Z`);
+      if (!match || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== attributes.startDate) return null;
+      year = Number(match[1]);
+    }
+    return { name, year };
   } catch {
     return null;
   }
@@ -79,7 +85,7 @@ async function fetchCinemetaMeta(type: ContentType, imdbId: string): Promise<{ n
 }
 
 function normalize(t: string): string {
-  return t.toLowerCase().replace(/[^a-zа-яё0-9]/g, "");
+  return t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 function seasonPattern(season: number | undefined): RegExp | null {
@@ -102,10 +108,12 @@ export function scoreRelease(
   let nameScore = 0;
   const sp = seasonPattern(season);
   const names: string[] = [release.title_ru, release.title_original, release.title_alt].filter(Boolean);
+  const nt = normalize(searchTitle);
+  if (!nt) return 0;
 
   for (const name of names) {
-    const nt = normalize(searchTitle);
     const nr = normalize(name);
+    if (!nr) continue;
 
     if (nt === nr) {
       nameScore = Math.max(nameScore, 100);
@@ -116,7 +124,7 @@ export function scoreRelease(
     } else {
       const searchWords = searchTitle.toLowerCase().split(/[^a-zа-яё0-9]+/).filter((w: string) => w.length > 3);
       const matched = searchWords.filter((w: string) => nr.includes(w));
-      if (matched.length >= searchWords.length * 0.7) {
+      if (searchWords.length > 0 && matched.length >= searchWords.length * 0.7) {
         nameScore = Math.max(nameScore, 50 + matched.length * 10);
       }
     }
