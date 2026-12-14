@@ -1,0 +1,81 @@
+name: CI and deploy
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anixio-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm exec -- tsx --test test/*.test.ts
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Build container
+        run: docker build -t anixio:stremio-config-object .
+
+      - name: Deploy to VPS
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$VPS_HOST"
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_KNOWN_HOSTS"
+
+          umask 077
+          ssh_dir="$(mktemp -d "${RUNNER_TEMP}/anixio-ssh.XXXXXX")"
+          deploy_output="$ssh_dir/deploy.output"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$ssh_dir/id_ed25519"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          chmod 0600 "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts"
+
+          if {
+            docker save anixio:stremio-config-object |
+              gzip -c |
+              ssh -F /dev/null \
+                -i "$ssh_dir/id_ed25519" \
+                -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes \
+                -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+                -o HostKeyAlias=anixio-vps \
+                -o BatchMode=yes \
+                -o ConnectTimeout=15 \
+                -o LogLevel=ERROR \
+                "anixio-deploy@${VPS_HOST}"
+          } > "$deploy_output" 2>&1; then
+            printf '%s\n' 'Deployment succeeded.'
+          else
+            printf '%s\n' 'Deployment failed; remote details suppressed.' >&2
+            exit 1
+          fi

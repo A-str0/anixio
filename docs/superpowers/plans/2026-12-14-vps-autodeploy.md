@@ -77,28 +77,28 @@ git commit -m "feat: add rollback-safe VPS deploy command"
 - Consumes: Task 1 deploy command; GitHub secrets `VPS_HOST`, `VPS_SSH_KEY`, and `VPS_KNOWN_HOSTS`.
 - Produces: pull-request/main validation and a deploy step gated to successful `push` events on `main` only.
 
-- [ ] **Step 1: Write workflow contract tests**
+- [x] **Step 1: Write workflow contract tests**
 
 Test that the workflow has `pull_request` and `main` validation, gates deployment on `push` to `main`, checks required secrets are non-empty before connecting, references only the required secret names, enables strict host-key checking, and contains no IPv4 literal, `ssh-keyscan`, `set -x`, or secret echo.
 
-- [ ] **Step 2: Run tests to verify RED**
+- [x] **Step 2: Run tests to verify RED**
 
 Run: `npm exec -- tsx --test test/ci-deploy-workflow.test.ts`
 Expected: FAIL because `.github/workflows/ci-deploy.yml` does not exist.
 
-- [ ] **Step 3: Implement CI/CD workflow**
+- [x] **Step 3: Implement CI/CD workflow**
 
 Use `ubuntu-latest`, set workflow permissions to `contents: read`, and use Node 22 with `npm ci`, `npm exec -- tsx --test test/*.test.ts`, `npm run build`, and `docker build -t anixio:stremio-config-object .`. Deploy only on `push` to `main`, after validation, by streaming `docker save` through gzip and SSH. Check that all required secrets are non-empty; pin the known host from the existing verified SSH trust entry using a non-address `HostKeyAlias`; use strict checking and no debug output. Capture SSH stdout/stderr and emit only a fixed success/failure status so resolved addresses cannot enter Actions logs. Serialize production deployments; do not invoke deploy steps for PRs.
 
-- [ ] **Step 4: Verify workflow contract and project tests**
+- [x] **Step 4: Verify workflow contract and project tests**
 
 Run: `npm exec -- tsx --test test/*.test.ts && npm run build && git diff --check`
 Expected: all tests pass, TypeScript build exits 0, and diff check is clean. Check workflow syntax with an available Actions linter; otherwise rely on the first GitHub Actions run for parser validation.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
-git add .github/workflows/ci-deploy.yml test/ci-deploy-workflow.test.ts
+git add .github/workflows/ci-deploy.yml test/ci-deploy-workflow.test.ts docs/superpowers/plans/2026-12-14-vps-autodeploy.md
 git commit -m "ci: build and deploy Anixio to VPS"
 ```
 
