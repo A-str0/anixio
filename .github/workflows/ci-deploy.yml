@@ -76,6 +76,6 @@ jobs:
           } > "$deploy_output" 2>&1; then
             printf '%s\n' 'Deployment succeeded.'
           else
-            printf '%s\n' 'Deployment failed; remote details suppressed.' >&2
+            "${GITHUB_WORKSPACE}/scripts/vps/deploy-failure-status.sh" "$deploy_output" >&2
             exit 1
           fi

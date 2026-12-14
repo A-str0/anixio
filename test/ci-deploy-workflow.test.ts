@@ -65,5 +65,5 @@ test("keeps addresses and secret diagnostics out of workflow output", () => {
   assert.match(workflow, /printf '%s\\n' "\$VPS_SSH_KEY" > "\$ssh_dir\/id_ed25519"/);
   assert.match(workflow, /printf '%s\\n' "\$VPS_KNOWN_HOSTS" > "\$ssh_dir\/known_hosts"/);
   assert.match(workflow, /\}\s*>\s*"\$deploy_output"\s+2>&1\s*;\s*then/);
-  assert.match(workflow, /Deployment failed; remote details suppressed\./);
+  assert.match(workflow, /scripts\/vps\/deploy-failure-status\.sh" "\$deploy_output"/);
 });
