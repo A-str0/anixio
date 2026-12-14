@@ -106,23 +106,23 @@ git commit -m "ci: build and deploy Anixio to VPS"
 
 **External targets:** VPS account `anixio-deploy`, `/usr/local/sbin/deploy-anixio`, `/etc/sudoers.d/anixio-deploy`, its `authorized_keys`, and GitHub Actions repository secrets.
 
-- [ ] **Step 1: Generate a dedicated Ed25519 deploy key**
+- [x] **Step 1: Generate a dedicated Ed25519 deploy key**
 
 Use a mode-0700 temporary directory and `umask 077`; do not reuse or read the root key. Keep the private key only long enough to transfer it to GitHub Secrets, then remove the local temporary files.
 
-- [ ] **Step 2: Install the reviewed deploy script**
+- [x] **Step 2: Install the reviewed deploy script**
 
 Copy `scripts/vps/deploy-anixio.sh` to `/usr/local/sbin/deploy-anixio` as root-owned mode 0755 over the existing root SSH session. Verify owner and mode without printing host addresses.
 
-- [ ] **Step 3: Provision the forced-command account**
+- [x] **Step 3: Provision the forced-command account**
 
-Create a password-locked `anixio-deploy` account, a sudoers rule permitting only `/usr/local/sbin/deploy-anixio`, and an `authorized_keys` entry with that forced command plus PTY, port-forwarding, agent-forwarding, and X11 disabled. Validate with `visudo -cf`, `sudo -l -U anixio-deploy`, and an SSH test using the new key. Do not add the user to the `docker` group or change global SSH settings.
+Create a password-locked `anixio-deploy` account, a sudoers rule permitting only `/usr/local/sbin/deploy-anixio` with no arguments, and an `authorized_keys` entry owned by the deploy user (0700 directory, 0600 file) with that forced command plus PTY, port-forwarding, agent-forwarding, and X11 disabled. Validate with `visudo -cf`, `sudo -l -U anixio-deploy`, and an SSH test using the new key. Do not add the user to the `docker` group or change global SSH settings.
 
-- [ ] **Step 4: Set GitHub secrets without printing values**
+- [x] **Step 4: Set GitHub secrets without printing values**
 
 Set `VPS_HOST`, `VPS_SSH_KEY`, and `VPS_KNOWN_HOSTS` via `gh secret set` over stdin. Use a non-address `HostKeyAlias=anixio-vps` and re-key the existing verified host-key entry to that alias in the secret. Verify only secret names with `gh secret list`; never read secret values back.
 
-- [ ] **Step 5: Verify the restricted SSH path**
+- [x] **Step 5: Verify the restricted SSH path**
 
 Confirm the deploy user can invoke the forced command using the new key, cannot request an interactive shell or port forwarding, and cannot run an arbitrary command. Use no address-bearing output.
 
