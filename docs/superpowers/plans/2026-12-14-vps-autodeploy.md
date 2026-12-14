@@ -135,11 +135,11 @@ Confirm the deploy user can invoke the forced command using the new key, cannot 
 Run: `npm exec -- tsx --test test/*.test.ts && npm run build && git diff --check`
 Expected: all tests pass, build exits 0, and no whitespace errors.
 
-- [ ] **Step 2: Merge the feature branch to local `main`**
+- [x] **Step 2: Merge the feature branch to local `main`**
 
 Merge only after the deploy user and all three secrets are verified. Do not push yet.
 
-- [ ] **Step 3: Verify the merged result locally**
+- [x] **Step 3: Verify the merged result locally**
 
 Run: `npm exec -- tsx --test test/*.test.ts && npm run build && git diff --check`
 Expected: all tests pass, build exits 0, and no whitespace errors.
