@@ -130,7 +130,7 @@ Confirm the deploy user can invoke the forced command using the new key, cannot 
 
 **Targets:** `main`, the deployed `anixio` container, and GitHub Actions run for the `main` push.
 
-- [ ] **Step 1: Run full local validation before publishing**
+- [x] **Step 1: Run full local validation before publishing**
 
 Run: `npm exec -- tsx --test test/*.test.ts && npm run build && git diff --check`
 Expected: all tests pass, build exits 0, and no whitespace errors.
