@@ -14,7 +14,7 @@ case "$1" in
   image)
     case "$2" in
       inspect)
-        if [ -f "$IMAGE_LOADED" ]; then printf '%s\n' 'sha256:new'; else printf '%s\n' 'sha256:old'; fi
+        if [ -f "$IMAGE_LOADED" ] && [ ! -f "$WRONG_TAG_PATH" ]; then printf '%s\n' 'sha256:new'; else printf '%s\n' 'sha256:old'; fi
         ;;
       tag|rm) exit 0 ;;
       *) exit 44 ;;
@@ -23,7 +23,13 @@ case "$1" in
   load)
     cat >/dev/null
     if [ "$FAIL_LOAD" = "1" ]; then exit 41; fi
-    touch "$IMAGE_LOADED"
+    if [ "$WRONG_TAG" = "1" ]; then
+      touch "$WRONG_TAG_PATH"
+      printf '%s\n' 'Loaded image: unrelated:tag'
+    else
+      touch "$IMAGE_LOADED"
+      printf '%s\n' 'Loaded image: anixio:stremio-config-object'
+    fi
     ;;
   compose)
     count=0
@@ -41,7 +47,7 @@ esac
 
 const fakeSleep = "#!/bin/sh\nexit 0\n";
 
-function makeFixture(options: { failLoad?: boolean; failComposeFirst?: boolean; failHealth?: boolean } = {}) {
+function makeFixture(options: { failLoad?: boolean; failComposeFirst?: boolean; failHealth?: boolean; wrongTag?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "anixio-deploy-test-"));
   const bin = join(root, "bin");
   mkdirSync(bin);
@@ -54,14 +60,17 @@ function makeFixture(options: { failLoad?: boolean; failComposeFirst?: boolean; 
 
   const logPath = join(root, "docker.log");
   const loadedPath = join(root, "loaded");
+  const wrongTagPath = join(root, "wrong-tag");
   const composeCountPath = join(root, "compose-count");
   const env = {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
     DOCKER_LOG: logPath,
     IMAGE_LOADED: loadedPath,
+    WRONG_TAG_PATH: wrongTagPath,
     COMPOSE_COUNT: composeCountPath,
     FAIL_LOAD: options.failLoad ? "1" : "0",
+    WRONG_TAG: options.wrongTag ? "1" : "0",
     FAIL_COMPOSE_FIRST: options.failComposeFirst ? "1" : "0",
     FAIL_HEALTH: options.failHealth ? "1" : "0",
   };
@@ -90,6 +99,18 @@ test("does not update the service when docker image loading fails", () => {
     assert.notEqual(result.status, 0);
     assert.ok(commands.some((command) => command.startsWith("load")));
     assert.equal(commands.some((command) => command.startsWith("compose ")), false);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test("does not restart Anixio when a loaded archive lacks the expected image tag", () => {
+  const fixture = makeFixture({ wrongTag: true });
+  try {
+    const result = fixture.run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /expected image tag missing/);
+    assert.equal(fixture.composeCount(), 0);
   } finally {
     fixture.cleanup();
   }

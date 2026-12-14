@@ -43,7 +43,7 @@
 
 - [x] **Step 1: Write failure-path tests**
 
-Add Node built-in tests with a fake `docker` executable and a temporary `PATH`. Cover: failed image load does not run Compose; successful load invokes `docker compose --project-directory /opt/anixio -f /opt/anixio/compose.yaml up -d --no-deps --force-recreate anixio` and checks `http://anixio:7000/manifest.json`; failed Compose or health check restores the old image and returns nonzero.
+Add Node built-in tests with a fake `docker` executable and a temporary `PATH`. Cover: failed image load and a loaded archive missing the exact image tag do not run Compose; successful load invokes `docker compose --project-directory /opt/anixio -f /opt/anixio/compose.yaml up -d --no-deps --force-recreate anixio` and checks `http://anixio:7000/manifest.json`; failed Compose or health check restores the old image and returns nonzero.
 
 - [x] **Step 2: Run tests to verify RED**
 

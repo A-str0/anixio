@@ -59,10 +59,17 @@ if ! docker image tag "$old_image_id" "$rollback_image" >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! docker load >/dev/null 2>&1; then
+if ! load_output=$(docker load 2>/dev/null); then
   docker image tag "$old_image_id" "$image" >/dev/null 2>&1 || true
   docker image rm "$rollback_image" >/dev/null 2>&1 || true
   status 'deploy-anixio: image load failed'
+  exit 1
+fi
+
+if ! grep -Fqx "Loaded image: $image" <<<"$load_output"; then
+  docker image tag "$old_image_id" "$image" >/dev/null 2>&1 || true
+  docker image rm "$rollback_image" >/dev/null 2>&1 || true
+  status 'deploy-anixio: expected image tag missing'
   exit 1
 fi
 
