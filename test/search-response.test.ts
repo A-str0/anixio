@@ -27,3 +27,14 @@ for (const field of ["releases", "content"]) {
     assert.equal(await resolveToAnixart("series", "tt26743760:1:2"), 19276);
   });
 }
+
+test("resolver keeps page zero when page one is unavailable", async t => {
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const path = new URL(input).pathname;
+    if (path.includes("/meta/")) return Response.json({ meta: { name: title, year: "2023" } });
+    if (path.endsWith("/search/releases/0")) return Response.json({ code: 0, releases: [release] });
+    if (path.endsWith("/search/releases/1")) return new Response("Unavailable", { status: 503 });
+    return Response.json({});
+  });
+  assert.equal(await resolveToAnixart("series", "tt26743760:1:2"), 19276);
+});

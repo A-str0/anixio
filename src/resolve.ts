@@ -169,50 +169,30 @@ async function searchCandidates(query: string, year: number | null): Promise<any
     }
   };
 
-  // anixapi does not forward AbortSignal, so each search leg is bounded by withTimeout and a
-  // failed or stalled leg simply contributes no results.
-  const trySearch = async (q: string): Promise<boolean> => {
-    const [v2, v1] = await Promise.all([
-      withTimeout(
-        (async () => {
-          const items: any[] = [];
-          for (let page = 0; page < 2; page++) {
-            const r = await client.endpoints.search.releaseSearch(page, {
-              page,
-              query: q,
-              searchBy: 0,
-            });
-            const releases = searchReleases(r);
-            if (!releases.length) break;
-            items.push(...releases);
-          }
-          return items;
-        })(),
-        STEP_TIMEOUT_MS,
-        [] as any[],
-        `anixart search v2 "${q}"`,
-      ),
-      withTimeout(
-        (async () => {
-          const items: any[] = [];
-          for (let page = 0; page < 2; page++) {
-            const r = await client.call<any, any>({
-              path: `/search/releases/${page}`,
-              method: "POST",
-              json: { page, query: q, searchBy: 0 },
-            });
-            const releases = searchReleases(r);
-            if (!releases.length) break;
-            items.push(...releases);
-          }
-          return items;
-        })(),
-        STEP_TIMEOUT_MS,
-        [] as any[],
-        `anixart search v1 "${q}"`,
-      ),
-    ]);
+  // Keep the first page when the next page fails or stalls. The client
+  // cannot cancel in-flight calls, so ignore late responses after the budget.
+  async function searchLeg(q: string, v2: boolean) {
+    const items: any[] = [];
+    const deadline = Date.now() + STEP_TIMEOUT_MS;
+    for (let page = 0; page < 2; page++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      const body = { page, query: q, searchBy: 0 };
+      const response = await withTimeout(
+        v2 ? client.endpoints.search.releaseSearch(page, body)
+          : client.call<any, any>({ path: `/search/releases/${page}`, method: "POST", json: body }),
+        remaining, null, `anixart search v${v2 ? 2 : 1} page ${page}`,
+      );
+      if (!response) break;
+      const releases = searchReleases(response);
+      if (!releases.length) break;
+      items.push(...releases);
+    }
+    return items;
+  }
 
+  const trySearch = async (q: string): Promise<boolean> => {
+    const [v2, v1] = await Promise.all([searchLeg(q, true), searchLeg(q, false)]);
     addResults(v2);
     addResults(v1);
     return results.length > 0;

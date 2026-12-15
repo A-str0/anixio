@@ -147,41 +147,29 @@ async function searchCandidates(query, year) {
             }
         }
     };
-    // anixapi does not forward AbortSignal, so each search leg is bounded by withTimeout and a
-    // failed or stalled leg simply contributes no results.
+    // Keep the first page when the next page fails or stalls. The client
+    // cannot cancel in-flight calls, so ignore late responses after the budget.
+    async function searchLeg(q, v2) {
+        const items = [];
+        const deadline = Date.now() + utils_1.STEP_TIMEOUT_MS;
+        for (let page = 0; page < 2; page++) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0)
+                break;
+            const body = { page, query: q, searchBy: 0 };
+            const response = await (0, utils_1.withTimeout)(v2 ? client.endpoints.search.releaseSearch(page, body)
+                : client.call({ path: `/search/releases/${page}`, method: "POST", json: body }), remaining, null, `anixart search v${v2 ? 2 : 1} page ${page}`);
+            if (!response)
+                break;
+            const releases = (0, utils_1.searchReleases)(response);
+            if (!releases.length)
+                break;
+            items.push(...releases);
+        }
+        return items;
+    }
     const trySearch = async (q) => {
-        const [v2, v1] = await Promise.all([
-            (0, utils_1.withTimeout)((async () => {
-                const items = [];
-                for (let page = 0; page < 2; page++) {
-                    const r = await client.endpoints.search.releaseSearch(page, {
-                        page,
-                        query: q,
-                        searchBy: 0,
-                    });
-                    const releases = (0, utils_1.searchReleases)(r);
-                    if (!releases.length)
-                        break;
-                    items.push(...releases);
-                }
-                return items;
-            })(), utils_1.STEP_TIMEOUT_MS, [], `anixart search v2 "${q}"`),
-            (0, utils_1.withTimeout)((async () => {
-                const items = [];
-                for (let page = 0; page < 2; page++) {
-                    const r = await client.call({
-                        path: `/search/releases/${page}`,
-                        method: "POST",
-                        json: { page, query: q, searchBy: 0 },
-                    });
-                    const releases = (0, utils_1.searchReleases)(r);
-                    if (!releases.length)
-                        break;
-                    items.push(...releases);
-                }
-                return items;
-            })(), utils_1.STEP_TIMEOUT_MS, [], `anixart search v1 "${q}"`),
-        ]);
+        const [v2, v1] = await Promise.all([searchLeg(q, true), searchLeg(q, false)]);
         addResults(v2);
         addResults(v1);
         return results.length > 0;
