@@ -11,6 +11,7 @@ exports.episodeVideoId = episodeVideoId;
 exports.parseAnixartEpisodeId = parseAnixartEpisodeId;
 exports.toMetaPreview = toMetaPreview;
 exports.toMetaDetail = toMetaDetail;
+exports.searchReleases = searchReleases;
 exports.ANIXART_POSTER_BASE = "https://s.anixmirai.com/posters";
 // Every upstream call (Anixart API, Kodik, Sibnet, AniLibria, Cinemeta, AniList) can stall for
 // minutes, and the anixapi client never forwards an AbortSignal, so steps that cannot be
@@ -118,4 +119,11 @@ function toMetaDetail(release) {
             : undefined,
         videos: videos.length > 0 ? videos : undefined,
     };
+}
+// Anixart search can return { releases, related } instead of a content page.
+// Only releases are matches for the query.
+function searchReleases(response) {
+    if (Array.isArray(response.releases))
+        return response.releases;
+    return Array.isArray(response.content) ? response.content : [];
 }

@@ -1,6 +1,6 @@
 import { Anixart } from "anixapi";
 import type { ContentType } from "stremio-addon-sdk";
-import { withTimeout, STEP_TIMEOUT_MS } from "./utils";
+import { withTimeout, STEP_TIMEOUT_MS, searchReleases } from "./utils";
 
 const client = new Anixart({});
 
@@ -182,8 +182,9 @@ async function searchCandidates(query: string, year: number | null): Promise<any
               query: q,
               searchBy: 0,
             });
-            if (!r.content || r.content.length === 0) break;
-            items.push(...r.content);
+            const releases = searchReleases(r);
+            if (!releases.length) break;
+            items.push(...releases);
           }
           return items;
         })(),
@@ -200,8 +201,9 @@ async function searchCandidates(query: string, year: number | null): Promise<any
               method: "POST",
               json: { page, query: q, searchBy: 0 },
             });
-            if (!r.content || r.content.length === 0) break;
-            items.push(...r.content);
+            const releases = searchReleases(r);
+            if (!releases.length) break;
+            items.push(...releases);
           }
           return items;
         })(),

@@ -73,9 +73,10 @@ async function searchAnixartReleases(query) {
         (async () => {
             for (let p = 0; p < 2; p++) {
                 const r = await client.endpoints.search.releaseSearch(p, { page: p, query, searchBy: 0 });
-                if (!r.content || r.content.length === 0)
+                const releases = (0, utils_1.searchReleases)(r);
+                if (!releases.length)
                     break;
-                addResults(r.content);
+                addResults(releases);
             }
         })(),
         (async () => {
@@ -85,9 +86,10 @@ async function searchAnixartReleases(query) {
                     method: "POST",
                     json: { page: p, query, searchBy: 0 },
                 });
-                if (!r.content || r.content.length === 0)
+                const releases = (0, utils_1.searchReleases)(r);
+                if (!releases.length)
                     break;
-                addResults(r.content);
+                addResults(releases);
             }
         })(),
     ]);

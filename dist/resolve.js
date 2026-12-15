@@ -159,9 +159,10 @@ async function searchCandidates(query, year) {
                         query: q,
                         searchBy: 0,
                     });
-                    if (!r.content || r.content.length === 0)
+                    const releases = (0, utils_1.searchReleases)(r);
+                    if (!releases.length)
                         break;
-                    items.push(...r.content);
+                    items.push(...releases);
                 }
                 return items;
             })(), utils_1.STEP_TIMEOUT_MS, [], `anixart search v2 "${q}"`),
@@ -173,9 +174,10 @@ async function searchCandidates(query, year) {
                         method: "POST",
                         json: { page, query: q, searchBy: 0 },
                     });
-                    if (!r.content || r.content.length === 0)
+                    const releases = (0, utils_1.searchReleases)(r);
+                    if (!releases.length)
                         break;
-                    items.push(...r.content);
+                    items.push(...releases);
                 }
                 return items;
             })(), utils_1.STEP_TIMEOUT_MS, [], `anixart search v1 "${q}"`),

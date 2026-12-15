@@ -127,3 +127,10 @@ export function toMetaDetail(release: IRelease): MetaDetail {
     videos: videos.length > 0 ? videos : undefined,
   };
 }
+
+// Anixart search can return { releases, related } instead of a content page.
+// Only releases are matches for the query.
+export function searchReleases(response: { releases?: unknown; content?: unknown }): IRelease[] {
+  if (Array.isArray(response.releases)) return response.releases;
+  return Array.isArray(response.content) ? response.content : [];
+}
