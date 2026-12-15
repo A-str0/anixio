@@ -16,3 +16,7 @@ export declare function parseAnixartEpisodeId(id: string): {
 } | null;
 export declare function toMetaPreview(release: IRelease): MetaPreview;
 export declare function toMetaDetail(release: IRelease): MetaDetail;
+export declare function searchReleases(response: {
+    releases?: unknown;
+    content?: unknown;
+}): IRelease[];

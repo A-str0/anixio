@@ -10,7 +10,7 @@ const client = new anixapi_1.Anixart({});
 // response well past Stremio's patience. Dubbers are fanned out, every step is bounded by
 // STEP_TIMEOUT_MS, and whatever has resolved by the deadline is returned.
 const RESPONSE_DEADLINE_MS = 20_000;
-const CONCURRENCY = 8;
+const CONCURRENCY = 4;
 const MAX_STREAMS = 50;
 // ANIXIO_DEBUG=1 logs where the time goes for each stream request (phase timings, misses).
 const DEBUG = process.env.ANIXIO_DEBUG === "1";
@@ -21,6 +21,8 @@ function byOrder(a, b) {
     return a.dubberIndex - b.dubberIndex || a.sourceIndex - b.sourceIndex || a.position - b.position;
 }
 function toDirectMp4(m3u8Url) {
+    if (/^(?:https?:)?\/\/[^?#]+\.mp4(?:[?#]|$)/i.test(m3u8Url))
+        return m3u8Url;
     if (m3u8Url.includes(":hls:manifest.m3u8")) {
         return m3u8Url.replace(/:hls:manifest\.m3u8$/, "");
     }
@@ -39,24 +41,25 @@ function fixUrl(url) {
 function cleanUrl(url) {
     return url.trim().split(/["'\s]/)[0];
 }
-async function resolveStream(label, sourceUrl) {
+async function resolveStream(sourceUrl) {
     try {
         if (sourceUrl.includes("sibnet")) {
             const directUrl = await anixapi_1.SibnetParser.getDirectLink(sourceUrl);
             if (directUrl)
-                return { name: "Anixart", title: label, url: fixUrl(directUrl) };
+                return { name: "Anixart", url: fixUrl(directUrl) };
             return null;
         }
         if (sourceUrl.includes("kodik")) {
             const links = await anixapi_1.KodikParser.getDirectLinks(sourceUrl);
             if (!links)
                 return null;
-            for (const q of ["720", "480", "360", "240"]) {
-                const sources = links[q];
-                if (sources && sources.length > 0) {
-                    const mp4Url = toDirectMp4(sources[0].src);
+            for (const q of ["1080", "720", "480", "360", "240"]) {
+                for (const source of links[q] ?? []) {
+                    if (!source?.src)
+                        continue;
+                    const mp4Url = toDirectMp4(source.src);
                     if (mp4Url) {
-                        return { name: "Anixart", title: `${label} (${q}p)`, url: fixUrl(mp4Url) };
+                        return { name: "Anixart", title: ` (${q}p)`, url: fixUrl(mp4Url) };
                     }
                 }
             }
@@ -72,7 +75,7 @@ async function resolveStream(label, sourceUrl) {
                     const encoded = Buffer.from(JSON.stringify({ url: source.src, type: "libria" })).toString("base64url");
                     return {
                         name: "Anixart",
-                        title: `${label} (${q}p) — CONSUMES SIGNIFICANT BANDWIDTH`,
+                        title: ` (${q}p) — CONSUMES SIGNIFICANT BANDWIDTH`,
                         url: `/play?m=${encoded}`,
                     };
                 }
@@ -81,25 +84,42 @@ async function resolveStream(label, sourceUrl) {
         }
         return null;
     }
-    catch {
+    catch (error) {
+        debug("provider error", error instanceof Error ? error.name : "unknown");
         return null;
     }
 }
 function matchesTargetEpisode(position, targetEpisode) {
     return targetEpisode === null || position === targetEpisode;
 }
-// Walks dubbers → sources → episodes and appends every matching episode to `out` as it is
-// found, so a deadline hit mid-walk still leaves the caller with whatever was collected.
-async function collectCandidates(releaseId, targetEpisode, out, expired) {
-    const typesResult = await (0, utils_1.withTimeout)(client.endpoints.episode.types(releaseId), utils_1.STEP_TIMEOUT_MS, null, `anixart types(${releaseId})`);
+// Keep rate limiting local to this lookup. Already running calls may still yield
+// useful results, but a 429 stops further episode requests for this walk.
+async function walkEpisodes(releaseId, targetEpisode, visit, stop) {
+    let limited = false;
+    const stopDiscovery = () => limited || stop();
+    async function request(call) {
+        if (stopDiscovery())
+            return null;
+        try {
+            return await call();
+        }
+        catch (error) {
+            const status = error?.httpStatus;
+            if (status === 429)
+                limited = true;
+            debug("episode request failed", releaseId, status ?? "unknown");
+            return null;
+        }
+    }
+    const typesResult = await (0, utils_1.withTimeout)(request(() => client.endpoints.episode.types(releaseId)), utils_1.STEP_TIMEOUT_MS, null, `anixart types(${releaseId})`);
     const dubbers = typesResult?.types || [];
     await (0, utils_1.mapLimit)(dubbers, CONCURRENCY, async (dubber, dubberIndex) => {
-        const sourcesResult = await (0, utils_1.withTimeout)(client.endpoints.episode.sources(releaseId, dubber.id), utils_1.STEP_TIMEOUT_MS, null, `anixart sources(${releaseId}, ${dubber.name})`);
+        const sourcesResult = await (0, utils_1.withTimeout)(request(() => client.endpoints.episode.sources(releaseId, dubber.id)), utils_1.STEP_TIMEOUT_MS, null, `anixart sources(${releaseId}, ${dubber.name})`);
         const sources = sourcesResult?.sources || [];
         for (const [sourceIndex, source] of sources.entries()) {
-            if (expired())
+            if (stopDiscovery())
                 return;
-            const episodesResult = await (0, utils_1.withTimeout)(client.endpoints.episode.episodes(releaseId, dubber.id, source.id), utils_1.STEP_TIMEOUT_MS, null, `anixart episodes(${releaseId}, ${dubber.name}, ${source.name})`);
+            const episodesResult = await (0, utils_1.withTimeout)(request(() => client.endpoints.episode.episodes(releaseId, dubber.id, source.id)), utils_1.STEP_TIMEOUT_MS, null, `anixart episodes(${releaseId}, ${dubber.name}, ${source.name})`);
             const episodes = episodesResult?.episodes || [];
             for (const ep of episodes) {
                 if (!matchesTargetEpisode(ep.position, targetEpisode))
@@ -108,7 +128,9 @@ async function collectCandidates(releaseId, targetEpisode, out, expired) {
                 if (!url)
                     continue;
                 const baseLabel = `${dubber.name} | ${source.name}`;
-                out.push({
+                if (stop())
+                    return;
+                await visit({
                     dubberIndex,
                     sourceIndex,
                     position: Number(ep.position) || 0,
@@ -118,7 +140,7 @@ async function collectCandidates(releaseId, targetEpisode, out, expired) {
                 });
             }
         }
-    }, expired);
+    }, stopDiscovery);
 }
 async function streamHandler(args) {
     const started = Date.now();
@@ -152,31 +174,37 @@ async function streamHandler(args) {
     if (!releaseId || expired())
         return { streams: [] };
     const targetEpisode = episodeInfo?.episode ?? null;
-    const candidates = [];
-    const collected = await (0, utils_1.withTimeout)(collectCandidates(releaseId, targetEpisode, candidates, expired).then(() => "done"), timeLeft(), "deadline", `collect ${args.id}`);
-    debug(args.id, "candidates", candidates.length, collected, elapsed());
-    if (expired())
-        return { streams: [] };
-    // Several dubbers (typically subtitle groups) point at the same player URL; resolve it once.
-    const seen = new Set();
-    const unique = candidates
-        .sort(byOrder)
-        .filter((c) => (seen.has(c.url) ? false : (seen.add(c.url), true)));
-    // Candidates are tried in order until MAX_STREAMS have actually resolved (or time runs out).
-    const resolved = [];
-    const finished = await (0, utils_1.withTimeout)((0, utils_1.mapLimit)(unique, CONCURRENCY, async (c) => {
-        const stream = await (0, utils_1.withTimeout)(resolveStream(c.label, c.url), utils_1.STEP_TIMEOUT_MS, null, `resolve ${c.label}`);
-        if (stream) {
-            stream.behaviorHints = { group: String(c.dubberId) };
-            resolved.push({ candidate: c, stream });
+    // Resolve each URL as soon as its episode arrives. A slow dubber must not
+    // consume the entire deadline before other providers can even start.
+    const pending = new Map();
+    const results = new Map();
+    const stop = () => expired() || results.size >= MAX_STREAMS;
+    async function visit(candidate) {
+        const { url } = candidate;
+        let task = pending.get(url);
+        if (!task) {
+            task = (0, utils_1.withTimeout)(resolveStream(url), Math.min(timeLeft(), utils_1.STEP_TIMEOUT_MS), null, "provider");
+            pending.set(url, task);
         }
-        else {
-            debug(args.id, "no stream:", c.label, c.url.slice(0, 70));
-        }
-    }, () => expired() || resolved.length >= MAX_STREAMS).then(() => "done"), timeLeft(), "deadline", `streams ${args.id}`);
-    debug(args.id, "streams", resolved.length, "of", unique.length, finished, elapsed());
+        const stream = await task;
+        if (!stream || expired())
+            return;
+        const previous = results.get(url);
+        if (previous && byOrder(previous.candidate, candidate) <= 0)
+            return;
+        results.set(url, {
+            candidate,
+            stream: {
+                ...stream,
+                title: candidate.label + (stream.title ?? ""),
+                behaviorHints: { group: String(candidate.dubberId) },
+            },
+        });
+    }
+    await (0, utils_1.withTimeout)(walkEpisodes(releaseId, targetEpisode, visit, stop), timeLeft(), undefined, `episodes ${args.id}`);
+    debug(args.id, "streams", results.size, "of", pending.size, elapsed());
     return {
-        streams: resolved
+        streams: [...results.values()]
             .sort((a, b) => byOrder(a.candidate, b.candidate))
             .slice(0, MAX_STREAMS)
             .map((r) => r.stream),

@@ -1,6 +1,6 @@
 import { Anixart, FilterSortType } from "anixapi";
 import type { Args, MetaPreview, ContentType } from "stremio-addon-sdk";
-import { posterThumbUrl, anixartId } from "./utils";
+import { posterThumbUrl, anixartId, searchReleases } from "./utils";
 import { scoreRelease } from "./resolve";
 
 const client = new Anixart({});
@@ -81,8 +81,9 @@ async function searchAnixartReleases(query: string): Promise<any[]> {
     (async () => {
       for (let p = 0; p < 2; p++) {
         const r = await client.endpoints.search.releaseSearch(p, { page: p, query, searchBy: 0 });
-        if (!r.content || r.content.length === 0) break;
-        addResults(r.content);
+        const releases = searchReleases(r);
+        if (!releases.length) break;
+        addResults(releases);
       }
     })(),
     (async () => {
@@ -92,8 +93,9 @@ async function searchAnixartReleases(query: string): Promise<any[]> {
           method: "POST",
           json: { page: p, query, searchBy: 0 },
         });
-        if (!r.content || r.content.length === 0) break;
-        addResults(r.content);
+        const releases = searchReleases(r);
+        if (!releases.length) break;
+        addResults(releases);
       }
     })(),
   ]);
